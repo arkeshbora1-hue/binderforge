@@ -9,3 +9,5 @@ shardtest/
 runs_pdl1_full.log
 vendor/
 weights/
+runs_pdl1_v2.log
+runs/pdl1_v2_records.json

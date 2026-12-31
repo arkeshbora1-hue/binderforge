@@ -128,10 +128,53 @@ def max_charge_run(seq):
     return best
 
 
+def max_aa_run(seq):
+    """Longest run of a single residue type.
+
+    Found empirically: the poly-E/poly-K guard above does not catch
+    poly-alanine, and ProteinMPNN on idealised helical backbones emits long
+    Ala stretches too (a 10,000-design PD-L1 run put `AAAAKAAAAAAVAAAIAAG`
+    into the final panel). Any low-complexity run is the same pathology.
+    """
+    best = cur = 1
+    for i in range(1, len(seq)):
+        cur = cur + 1 if seq[i] == seq[i - 1] else 1
+        best = max(best, cur)
+    return best if seq else 0
+
+
+def shannon_entropy(seq):
+    """Per-residue sequence entropy in bits; natural proteins sit near 4.2."""
+    if not seq:
+        return 0.0
+    _, counts = np.unique(list(seq), return_counts=True)
+    p = counts / counts.sum()
+    return float(-(p * np.log2(p)).sum())
+
+
+def normalised_entropy(seq):
+    """Entropy as a fraction of the maximum achievable at this length.
+
+    Raw Shannon entropy is length-biased: a 13-residue peptide cannot exceed
+    log2(13) = 3.70 bits however diverse it is, so a flat bits threshold
+    measures length as much as complexity. Caught by the native control -
+    a 3.3-bit cutoff rejected the real p53 peptide (3.18 bits) while passing
+    designs that were genuinely low-complexity at greater length.
+    """
+    n = len(seq)
+    if n < 2:
+        return 1.0
+    ceiling = np.log2(min(n, 20))
+    return float(shannon_entropy(seq) / ceiling) if ceiling > 0 else 1.0
+
+
 def sequence_descriptors(seq):
     n = max(len(seq), 1)
     net = sum(chem.FORMAL_CHARGE.get(a, 0.0) for a in seq)
     return {
+        "max_aa_run": float(max_aa_run(seq)),
+        "seq_entropy": shannon_entropy(seq),
+        "seq_entropy_norm": normalised_entropy(seq),
         "length": len(seq),
         "net_charge": float(net),
         "net_charge_abs": float(abs(net)),

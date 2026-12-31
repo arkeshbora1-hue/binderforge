@@ -203,6 +203,18 @@ def default_stages(native_ref=None, n_final=5):
             Filter("max_charge_run", "<=", 6,
                    "(cal) ProteinMPNN on idealised helices emits poly-E/poly-K "
                    "stretches; this is the explicit guard against them"),
+            Filter("max_aa_run", "<=", 5,
+                   "(cal) added after a 10,000-design PD-L1 run put a "
+                   "poly-alanine stretch into the final panel: the charge-run "
+                   "guard above does not catch single-residue runs of neutral "
+                   "amino acids, which are the same low-complexity pathology"),
+            Filter("seq_entropy_norm", ">=", 0.75,
+                   "(native) length-normalised sequence entropy. Catches the "
+                   "diffuse form of low complexity, where no single run is "
+                   "long but the alphabet collapses. Normalised because a raw "
+                   "bits threshold rejected the native p53 peptide, whose 13 "
+                   "residues cannot exceed 3.70 bits: it was measuring length "
+                   "rather than complexity. Natives score 0.86 and 0.94"),
             Filter("net_charge_abs", "<=", 14,
                    "(lit) highly charged binders are soluble but frequently "
                    "non-specific"),
