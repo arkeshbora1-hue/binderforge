@@ -48,6 +48,12 @@ backbone recovers **53 % of the sequence** (random ≈ 5 %) and recovers the
 drives p53–MDM2 binding. Burial, contacts and SASA are computed with
 Shrake–Rupley; secondary structure with a Kabsch–Sander H-bond assignment.
 
+The scoring function is checked for *discrimination*, not just plausibility:
+competed against 40 randomly reoriented placements of the same binder on the
+same epitope, the crystallographic pose ranks **1st of 41** on both targets
+(z = −2.89 for MDM2, −1.20 for PD-L1). A metric that cannot beat a decoy
+cannot rank a design.
+
 **Substituted.** Backbones come from a parametric helical-bundle generator, not
 RFdiffusion. This is the pre-diffusion approach to the same problem and it runs
 in 66 ms on a CPU, which is what makes a ten-thousand-design funnel

@@ -264,6 +264,67 @@ li{margin-bottom:7px}
 """
 
 
+def _funnel_svg(res, width=760, band=62):
+    """The funnel as an SVG, one band per stage.
+
+    Widths use a logarithmic scale. A 10,000 -> 5 funnel on a linear scale
+    renders every stage after the first as a hairline, which defeats the
+    purpose of drawing it; the true counts are printed on each band.
+    """
+    n0 = max(len(res.all_records), 1)
+    rows = [("input", n0, "", 0.0)]
+    for rep in res.stage_reports:
+        top = max(rep["killed_by_filter"].items(), key=lambda kv: kv[1],
+                  default=("", 0))
+        killer = (f"{top[0]}  \u2014 {top[1]}" if top[1]
+                  else (rep.get("cap") or ""))
+        rows.append((rep["stage"], rep["n_out"], killer, rep["n_killed"]))
+
+    def w(n):
+        lo, hi = np.log10(1.0), np.log10(max(n0, 10))
+        f = (np.log10(max(n, 1)) - lo) / max(hi - lo, 1e-9)
+        return 0.12 + 0.88 * max(f, 0.0)
+
+    h = band * len(rows) + 30
+    cx = width * 0.33
+    out = [f'<svg viewBox="0 0 {width} {h}" width="100%" '
+           f'style="max-width:{width}px">',
+           '<defs><linearGradient id="g" x1="0" x2="1">'
+           '<stop offset="0" stop-color="#5ac8fa"/>'
+           '<stop offset="1" stop-color="#3a7fd5"/></linearGradient></defs>']
+
+    for i, (name, n, killer, killed) in enumerate(rows):
+        y = 14 + i * band
+        w1 = w(n) * cx * 2
+        w2 = w(rows[i + 1][1]) * cx * 2 if i + 1 < len(rows) else w1
+        x1 = cx - w1 / 2
+        x2 = cx - w2 / 2
+        hb = band - 13
+        out.append(
+            f'<path d="M{x1:.1f},{y:.1f} L{x1+w1:.1f},{y:.1f} '
+            f'L{x2+w2:.1f},{y+hb:.1f} L{x2:.1f},{y+hb:.1f} Z" '
+            f'fill="url(#g)" opacity="{0.92 - i*0.07:.2f}"/>')
+        out.append(
+            f'<text x="{cx:.1f}" y="{y+hb*0.62:.1f}" text-anchor="middle" '
+            f'fill="#0b0d13" font-size="15" font-weight="700" '
+            f'font-family="ui-monospace,monospace">{n:,}</text>')
+        out.append(
+            f'<text x="10" y="{y+hb*0.62:.1f}" fill="#e6e6e6" font-size="12" '
+            f'font-family="ui-monospace,monospace">{html.escape(name)}</text>')
+        if killer:
+            out.append(
+                f'<text x="{cx*2+16:.1f}" y="{y+hb*0.45:.1f}" fill="#8b93a7" '
+                f'font-size="11" font-family="ui-monospace,monospace">'
+                f'\u2715 {html.escape(killer)}</text>')
+            out.append(
+                f'<text x="{cx*2+16:.1f}" y="{y+hb*0.45+14:.1f}" '
+                f'fill="#5a6072" font-size="10.5" '
+                f'font-family="ui-monospace,monospace">'
+                f'{killed:,} killed at this gate</text>')
+    out.append('</svg>')
+    return "\n".join(out)
+
+
 def write_html_report(res, target, path):
     p = res.provenance
     n0 = max(len(res.all_records), 1)
@@ -297,7 +358,12 @@ def write_html_report(res, target, path):
                  "structure passes.</div>")
 
     # funnel
-    h.append("<h2>Funnel</h2><table><tr><th>stage</th><th class=n>in</th>"
+    h.append("<h2>Funnel</h2>")
+    h.append(f"<div class=card>{_funnel_svg(res)}"
+             "<div class=mut style='margin-top:6px'>Band widths are "
+             "logarithmic; counts are exact. &#10005; marks the filter that "
+             "killed the most designs at each gate.</div></div>")
+    h.append("<table><tr><th>stage</th><th class=n>in</th>"
              "<th class=n>out</th><th class=n>killed</th>"
              "<th class=n>% of input</th><th>shape</th></tr>")
     h.append(f"<tr><td>input</td><td class=n></td><td class=n>{n0}</td>"

@@ -138,6 +138,40 @@ def test_native_clash_calibration_holds():
             f"structure (closest native approach {worst:.3f})")
 
 
+def test_ddg_proxy_discriminates_native_from_decoys():
+    """The scoring function must rank the true pose above random ones.
+
+    A metric that merely produces numbers is useless for ranking. This takes
+    the crystallographic pose and competes it against randomly reoriented
+    placements of the same binder on the same epitope; the native must win.
+    """
+    from binderforge import dock
+    for path, rc, pc in (MDM2, PDL1):
+        if not _have(path):
+            continue
+        t = load_target(path, rc, pc, n_hotspots=5)
+        nat = t.native_binder
+        m0 = metrics.interface_metrics(nat, t.structure,
+                                       hotspot_idx=t.hotspot_idx)
+        rng = np.random.default_rng(0)
+        cen = nat.cb_coords().mean(0)
+        scores = []
+        for _ in range(25):
+            R = geom.random_rotation(rng)
+            off = (t.hotspot_centroid()
+                   + t.surface_normal() * rng.uniform(6, 14)
+                   + rng.normal(0, 3, 3))
+            dec = dock.apply_pose(nat, cen, R, off)
+            scores.append(metrics.interface_metrics(
+                dec, t.structure, hotspot_idx=t.hotspot_idx)["ddg_proxy"])
+        scores = np.array(scores)
+        better = int((scores < m0["ddg_proxy"]).sum())
+        assert better == 0, (
+            f"{path}: {better}/{len(scores)} random decoys outscored the "
+            f"crystal pose (native {m0['ddg_proxy']:.2f}, "
+            f"best decoy {scores.min():.2f})")
+
+
 # ---------------------------------------------------------------------------
 # ProteinMPNN: does it read the target context?
 # ---------------------------------------------------------------------------
