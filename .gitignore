@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+runs/
+data/targets/*.pdb
+data/loop_library.npz
+scratch_*.pdb
+shardtest/
+runs_pdl1_full.log
+vendor/
+weights/
