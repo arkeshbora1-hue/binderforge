@@ -11,3 +11,7 @@ vendor/
 weights/
 runs_pdl1_v2.log
 runs/pdl1_v2_records.json
+
+# ESMFold smoke-test outputs
+smoke_*.pdb
+runs_esmfold.log

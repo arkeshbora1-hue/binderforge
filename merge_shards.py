@@ -20,6 +20,8 @@ import os
 import sys
 import time
 
+import numpy as np
+
 from binderforge import fold, funnel, metrics, pipeline, report
 from binderforge.target import load_target
 from run_pipeline import TARGETS
@@ -89,9 +91,15 @@ def main(argv=None):
     rf = fold.best_available_refolder(verbose=True)
     print(f"refolding {len(surv)} survivors with {rf.name} ...")
     _t = time.time()
-    jobs = [(r, cfg, "weights/v_48_020.pt") for r in surv]
-    surv = pipeline.pmap(pipeline.refold_one, jobs, args.workers,
-                         desc="refold")
+    if getattr(rf, "is_structure_prediction", False):
+        # A real folder holds several GB of weights, so it is loaded once and
+        # run in this process; fanning it across workers would multiply the
+        # model by the worker count and exhaust the GPU.
+        surv = _refold_inprocess(rf, surv)
+    else:
+        jobs = [(r, cfg, "weights/v_48_020.pt") for r in surv]
+        surv = pipeline.pmap(pipeline.refold_one, jobs, args.workers,
+                             desc="refold")
     timings["refold"] = time.time() - _t
 
     _t = time.time(); surv, r4 = g4.apply(surv); r4["seconds"] = time.time()-_t
@@ -132,6 +140,35 @@ def main(argv=None):
     report.write_html_report(res, target, os.path.join(args.out, "report.html"))
     report.print_funnel(res, target)
     return 0
+
+
+def _refold_inprocess(rf, records, report_every=20):
+    """Refold in this process, with the model loaded once."""
+    out = []
+    t0 = time.time()
+    for i, r in enumerate(records):
+        binder = pipeline._rebuild(r)
+        try:
+            info = rf.refold(r["sequence"], binder, designed_ss=r.get("ss"))
+        except Exception as e:
+            info = {"fold_backend": "failed",
+                    "is_structure_prediction": False,
+                    "fold_confidence_proxy": float("nan"),
+                    "scrmsd": float("nan"), "plddt": float("nan"),
+                    "fold_error": f"{type(e).__name__}: {e}"}
+        rr = dict(r)
+        rr.update(info)
+        out.append(rr)
+        if (i + 1) % report_every == 0 or i + 1 == len(records):
+            el = time.time() - t0
+            done = i + 1
+            eta = el / done * (len(records) - done)
+            ok = [x for x in out if x.get("plddt") == x.get("plddt")]
+            mp = np.mean([x["plddt"] for x in ok]) if ok else float("nan")
+            print(f"    refold {done}/{len(records)}  "
+                  f"{el:.0f}s elapsed, ~{eta:.0f}s left, "
+                  f"mean pLDDT {mp:.1f}", flush=True)
+    return out
 
 
 def _merge_reports(reps):

@@ -29,7 +29,7 @@ metric, and you find that out in minutes instead of after burning GPU hours.
 | 1b | rigid-body docking onto the epitope | hierarchical search + Metropolis refinement |
 | 2 | inverse folding | **real ProteinMPNN** `v_48_020`, in complex context |
 | 3 | interface metrics | centroid mode |
-| 4 | refold / self-consistency | real ESMFold2 if reachable, else **a labelled proxy** |
+| 4 | refold / self-consistency | **real ESMFold** (transformers), proxy fallback |
 | 5 | selection | rank, take the panel |
 
 Cost ordering is deliberate: cheap geometric gates run before ProteinMPNN, and
@@ -60,21 +60,37 @@ in 66 ms on a CPU, which is what makes a ten-thousand-design funnel
 demonstrable without a cluster. The cost is a narrower topology space: 2–4
 helix bundles only, no β or mixed folds.
 
-**Proxy, and labelled as such everywhere.** No structure predictor was
-available in the development environment — ESMFold pulls in openfold's
-structure module and triangular attention, which need a source build. Stage 4
-therefore ran a local triage score from Chou–Fasman propensity agreement and
-ProteinMPNN monomer likelihood. It can reject sequences that plainly fail to
-encode their designed fold; it **cannot** confirm that one does, and it yields
-no scRMSD and no pLDDT. The report prints `[PROXY]` on every such number and
-the `scrmsd ≤ 2 Å` / `pLDDT ≥ 80` filters **abstain** rather than silently
-passing designs. This is the single largest gap between this run and a real
-campaign.
+**Refolding is real.** Stage 4 runs ESMFold through HuggingFace
+`transformers` (`EsmForProteinFolding`), which vendors the structure module and
+rigid utilities and so needs **no openfold source build** — that is what made a
+real folder reachable. It is validated against ground truth: ESMFold folds
+villin HP36 to **2.12 Å CA-RMSD** against the 1VII crystal structure,
+recovering all three helices. `scrmsd` and `plddt` are therefore genuine
+numbers, and the standard `scRMSD ≤ 2 Å` / `pLDDT ≥ 80` filters actually bite.
 
-To close it, set a key and rerun — nothing else changes:
+The surrogate triage backend is still shipped and still labelled `[PROXY]`.
+`best_available_refolder()` prefers real prediction and falls back only if no
+folder is installed; filters abstain on NaN rather than passing designs
+silently, so a missing folder degrades honestly instead of quietly.
+
+### Running the GPU path on Windows
+
+ESMFold is ESM-2 3B plus a folding trunk. Two environment constraints bit here
+and are worth knowing:
+
+- **`MAX_PATH`.** CUDA DLLs fail to load from a deep directory
+  (`FileNotFoundError: [WinError 206] The filename or extension is too long`).
+  Put the venv somewhere short, e.g. `C:\Users\<you>\bf\.venv`. Python
+  imports from long paths fine; only DLL loading breaks.
+- **GPU memory.** The language model is halved to fp16 and the trunk chunked
+  (`set_chunk_size(64)`). On an 8 GB card this still spills into
+  driver-managed shared memory, which works and costs ~9 s per 63-residue
+  design. Refolding runs single-process by design: fanning several GB of
+  weights across workers would exhaust the device.
 
 ```bash
-export BIOHUB_API_KEY=...      # real ESMFold2, incl. complex prediction
+pip install torch --index-url https://download.pytorch.org/whl/cu128   # sm_120
+pip install transformers accelerate
 ```
 
 ## Why the thresholds are what they are

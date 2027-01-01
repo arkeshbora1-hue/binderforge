@@ -21,3 +21,13 @@ RUN bash fetch_targets.sh
 
 ENTRYPOINT ["python", "run_pipeline.py"]
 CMD ["--toy"]
+
+# ---------------------------------------------------------------------------
+# GPU variant with real ESMFold:
+#   docker build --build-arg BASE=nvidia/cuda:12.8.0-runtime-ubuntu22.04 .
+# then, inside the image:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+#   pip install transformers accelerate
+# ESM-2 3B at fp16 needs ~6.1 GB of device memory; below that the pipeline
+# falls back to the labelled surrogate rather than failing.
+# ---------------------------------------------------------------------------

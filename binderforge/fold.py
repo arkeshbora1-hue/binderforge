@@ -180,8 +180,92 @@ class RemoteFoldRefolder:
         }
 
 
+class HFESMFoldRefolder:
+    """Real ESMFold, via HuggingFace transformers.
+
+    transformers ships a native `EsmForProteinFolding` that vendors the
+    structure module, triangular attention and rigid utilities, so it needs no
+    openfold source build - which is what made a real folder reachable here.
+
+    Memory: ESM-2 3B dominates. At fp16 it is ~6.1 GB, which fits an 8 GB card
+    only with the language model halved and the trunk chunked; both are done
+    below. Because one process holds the whole model, refolding must run
+    single-process (the pipeline serialises this stage).
+
+    scRMSD is computed between the predicted monomer CA trace and the designed
+    backbone - the standard self-consistency check. It is a real number here,
+    unlike the surrogate's NaN.
+    """
+
+    name = "esmfold_v1_hf"
+    is_structure_prediction = True
+
+    def __init__(self, device=None, chunk_size=64, half_lm=True,
+                 model_id="facebook/esmfold_v1"):
+        import torch
+        from transformers import AutoTokenizer, EsmForProteinFolding
+        self.torch = torch
+        self.device = device or ("cuda" if torch.cuda.is_available()
+                                 else "cpu")
+        self.tok = AutoTokenizer.from_pretrained(model_id)
+        self.model = EsmForProteinFolding.from_pretrained(
+            model_id, low_cpu_mem_usage=True).to(self.device)
+        if self.device == "cuda":
+            if half_lm:
+                self.model.esm = self.model.esm.half()
+            self.model.trunk.set_chunk_size(chunk_size)
+            torch.backends.cuda.matmul.allow_tf32 = True
+        self.model.eval()
+
+    def refold(self, sequence, binder_struct, designed_ss=None, rng=None):
+        torch = self.torch
+        try:
+            with torch.no_grad():
+                inp = self.tok([sequence], return_tensors="pt",
+                               add_special_tokens=False).to(self.device)
+                out = self.model(**inp)
+        except torch.cuda.OutOfMemoryError:
+            torch.cuda.empty_cache()
+            return {"fold_backend": self.name + "_oom",
+                    "is_structure_prediction": False,
+                    "plddt": float("nan"), "scrmsd": float("nan"),
+                    "fold_confidence_proxy": float("nan"),
+                    "fold_error": "CUDA OOM"}
+
+        # positions: (..., batch, residues, atom, 3); atom index 1 is CA
+        pos = out["positions"]
+        ca = pos[-1, 0, :, 1].float().cpu().numpy()
+
+        pl = out["plddt"]
+        plddt = float(pl[0, :, 1].mean())
+        if plddt <= 1.01:                 # some versions report 0-1
+            plddt *= 100.0
+
+        des = binder_struct.ca_coords()
+        m = min(len(ca), len(des))
+        scrmsd = geom.rmsd_after_fit(ca[:m], des[:m]) if m > 3 else float("nan")
+
+        if self.device == "cuda":
+            torch.cuda.empty_cache()
+        return {"fold_backend": self.name,
+                "is_structure_prediction": True,
+                "plddt": plddt,
+                "scrmsd": float(scrmsd),
+                "fold_confidence_proxy": plddt / 100.0,
+                "n_pred_res": int(len(ca))}
+
+    def to_pdb(self, sequence):
+        """Predicted monomer as a PDB string (for inspecting survivors)."""
+        torch = self.torch
+        with torch.no_grad():
+            inp = self.tok([sequence], return_tensors="pt",
+                           add_special_tokens=False).to(self.device)
+            out = self.model(**inp)
+        return self.model.output_to_pdb(out)[0]
+
+
 class LocalESMFoldRefolder:
-    """Real local ESMFold. Present for completeness; needs openfold."""
+    """Real local ESMFold via fair-esm. Needs an openfold source build."""
 
     name = "esmfold_local"
     is_structure_prediction = True
@@ -205,8 +289,26 @@ class LocalESMFoldRefolder:
                 "fold_confidence_proxy": plddt / 100.0}
 
 
-def best_available_refolder(designer=None, verbose=True):
-    """Pick the most truthful refolder this environment can actually run."""
+def best_available_refolder(designer=None, verbose=True, allow_hf=True):
+    """Pick the most truthful refolder this environment can actually run.
+
+    Order: local real prediction, then remote real prediction, then the
+    surrogate. Local is preferred over remote because it needs no key and
+    leaves nothing to a network round trip.
+    """
+    if allow_hf:
+        try:
+            import torch  # noqa: F401
+            import transformers  # noqa: F401
+            r = HFESMFoldRefolder()
+            if verbose:
+                print(f"[fold] using REAL ESMFold (transformers) on "
+                      f"{r.device}")
+            return r
+        except Exception as e:
+            if verbose:
+                print(f"[fold] transformers ESMFold unavailable "
+                      f"({type(e).__name__}: {str(e)[:80]})")
     remote = RemoteFoldRefolder()
     if remote.available:
         if verbose:
@@ -217,7 +319,7 @@ def best_available_refolder(designer=None, verbose=True):
         import openfold  # noqa: F401
         r = LocalESMFoldRefolder()
         if verbose:
-            print("[fold] using real local ESMFold")
+            print("[fold] using real local ESMFold (fair-esm)")
         return r
     except Exception:
         pass

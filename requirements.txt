@@ -1,3 +1,5 @@
 numpy>=2.0
 scipy>=1.11
 torch>=2.2
+transformers>=4.25   # EsmForProteinFolding - real ESMFold, no openfold needed
+accelerate

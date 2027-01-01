@@ -236,6 +236,47 @@ def test_mpnn_partitions_hydrophobics_to_the_interface():
 
 
 # ---------------------------------------------------------------------------
+# Structure prediction, when a real folder is present
+# ---------------------------------------------------------------------------
+
+def test_esmfold_reproduces_a_known_structure():
+    """Ground truth: a real folder must fold villin HP36 to its crystal form.
+
+    Skipped when no structure predictor is installed. When one is, this is the
+    check that matters - a folder that runs but returns plausible-looking
+    garbage is worse than no folder, because the scRMSD filter would then be
+    rejecting designs for no reason.
+
+    1VII is a 36-residue three-helix mini-protein; ESMFold should land within
+    a few Angstrom and recover all three helices.
+    """
+    try:
+        import torch  # noqa: F401
+        import transformers  # noqa: F401
+    except ImportError:
+        return
+    if not _have("data/targets/1VII.pdb"):
+        return
+    from binderforge import fold, pdb
+    try:
+        rf = fold.HFESMFoldRefolder()
+    except Exception:
+        return                               # weights absent / no GPU budget
+
+    seq = "MLSDEDFKAVFGMTRSAFANLPLWKQQNLKKEKGLF"
+    exp = pdb.read_pdb("data/targets/1VII.pdb", model=1)
+    assert exp.sequence() == seq, "1VII sequence drifted"
+
+    info = rf.refold(seq, exp)
+    assert info["is_structure_prediction"] is True
+    assert info["plddt"] > 75, f"pLDDT {info['plddt']:.1f} on a folded protein"
+    # refold() measures scRMSD against the structure it is handed, which here
+    # is the experimental one, so this is accuracy against ground truth
+    assert info["scrmsd"] < 4.0, \
+        f"ESMFold vs 1VII crystal RMSD {info['scrmsd']:.2f} A"
+
+
+# ---------------------------------------------------------------------------
 # Funnel bookkeeping
 # ---------------------------------------------------------------------------
 

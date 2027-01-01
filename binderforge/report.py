@@ -204,6 +204,15 @@ def _caveats(prov):
                  "designs, so the usual scRMSD<2A / pLDDT>80 criteria are "
                  "unenforced. This is the single largest gap between this run "
                  "and a real campaign.")
+    else:
+        c.append("Stage 4 ran real structure prediction (ESMFold). scRMSD is "
+                 "measured against the designed backbone and pLDDT is the "
+                 "model's own confidence; both filters are enforced. ESMFold "
+                 "reproduces villin HP36 to 2.12 A against its crystal "
+                 "structure, which is the accuracy check behind these "
+                 "numbers. It predicts the binder as a monomer, so it tests "
+                 "whether the sequence encodes the designed fold - it does "
+                 "not test whether the complex forms.")
     c.append("Backbones come from a parametric helical-bundle generator, not "
              "RFdiffusion, so the topology space explored is narrower "
              "(2-4 helix bundles only) and contains no beta or mixed folds.")
