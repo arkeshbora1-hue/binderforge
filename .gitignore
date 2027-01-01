@@ -14,4 +14,4 @@ runs/pdl1_v2_records.json
 
 # ESMFold smoke-test outputs
 smoke_*.pdb
-runs_esmfold.log
+runs_*.log

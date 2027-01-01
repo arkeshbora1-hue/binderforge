@@ -181,8 +181,11 @@ def main(argv=None):
     print(f"\n[4] refolding {len(surv3)} survivors with {rf.name} ...")
     t0 = time.time()
     jobs = [(r, cfg, "weights/v_48_020.pt") for r in surv3]
-    folded = pipeline.pmap(pipeline.refold_one, jobs, args.workers,
-                           desc="refold")
+    if getattr(rf, "is_structure_prediction", False):
+        folded = pipeline.refold_all(rf, surv3)
+    else:
+        folded = pipeline.pmap(pipeline.refold_one, jobs, args.workers,
+                               desc="refold")
     timings["refold"] = time.time() - t0
     print(f"    done in {timings['refold']:.1f}s")
 

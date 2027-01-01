@@ -172,6 +172,40 @@ def refold_one(args):
     return r
 
 
+def refold_all(rf, records, report_every=20, verbose=True):
+    """Refold every record with one model instance, in this process.
+
+    A real structure predictor holds several GB of weights, so it is loaded
+    once and driven serially; handing it to pmap would multiply the model by
+    the worker count and exhaust the device. Surrogate backends are cheap and
+    still go through pmap at the call site.
+    """
+    out = []
+    t0 = time.time()
+    for i, r in enumerate(records):
+        binder = _rebuild(r)
+        try:
+            info = rf.refold(r["sequence"], binder, designed_ss=r.get("ss"),
+                             rng=np.random.default_rng(r["seed"] + 104729))
+        except Exception as e:
+            info = {"fold_backend": "failed",
+                    "is_structure_prediction": False,
+                    "fold_confidence_proxy": float("nan"),
+                    "scrmsd": float("nan"), "plddt": float("nan"),
+                    "fold_error": f"{type(e).__name__}: {e}"}
+        rr = dict(r)
+        rr.update(info)
+        out.append(rr)
+        if verbose and ((i + 1) % report_every == 0 or i + 1 == len(records)):
+            el, done = time.time() - t0, i + 1
+            ok = [x["plddt"] for x in out if x.get("plddt") == x.get("plddt")]
+            mp = np.mean(ok) if ok else float("nan")
+            print(f"    refold {done}/{len(records)}  {el:.0f}s elapsed, "
+                  f"~{el/done*(len(records)-done):.0f}s left, "
+                  f"mean pLDDT {mp:.1f}", flush=True)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Parallel map helper
 # ---------------------------------------------------------------------------
